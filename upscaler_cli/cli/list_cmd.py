@@ -118,14 +118,33 @@ def list_group():
 @list_group.command("definitions")
 @click.option("--limit", default=20, type=int, help="Max results to return (1-200).")
 @click.option("--offset", default=0, type=int, help="Offset for pagination.")
+@click.option(
+    "--type",
+    "def_type",
+    type=click.Choice(["all", "register", "record"], case_sensitive=False),
+    default=None,
+    help="Only register or only record definitions (default: all).",
+)
+@click.option("--search", default=None, help="Search definitions by title.")
 @pass_context
-def list_definitions(ctx, limit, offset):
+def list_definitions(ctx, limit, offset, def_type, search):
     """List all definitions (registers, records).
 
     Results are paginated; use --limit/--offset to page through, matching
     `list entries`.
     """
-    _do_list(ctx, type_name="definitions", limit=limit, offset=offset)
+    filters = {}
+    if def_type:
+        filters["type"] = def_type.lower()
+    if search:
+        filters["search"] = search
+    _do_list(
+        ctx,
+        type_name="definitions",
+        filters=filters or None,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @list_group.command("entries")
@@ -329,10 +348,27 @@ def _parse_priorities(ctx, param, value):
     callback=_parse_priorities,
     help="Only todos at these priorities, comma-separated (e.g. URGENT,HIGH).",
 )
+@click.option(
+    "--status",
+    type=click.Choice(["OPEN", "CLOSED"], case_sensitive=False),
+    default=None,
+    help="Only open or only closed todos (default: both).",
+)
+@click.option(
+    "--type",
+    "todo_type",
+    default=None,
+    help="Only todos of this type (e.g. todo, review, reminder, readConfirmation).",
+)
 @pass_context
-def list_todos(ctx, priorities):
+def list_todos(ctx, priorities, status, todo_type):
     """List your todos."""
-    _do_list(ctx, type_name="todos", priorities=priorities)
+    filters = {}
+    if status:
+        filters["status"] = status.upper()
+    if todo_type:
+        filters["type"] = todo_type
+    _do_list(ctx, type_name="todos", filters=filters or None, priorities=priorities)
 
 
 @list_group.command("members")
@@ -357,10 +393,12 @@ def list_members_cmd(ctx, search, show_disabled, limit, offset):
 
 
 @list_group.command("groups")
+@click.option("--search", default=None, help="Search groups by name.")
 @pass_context
-def list_groups_cmd(ctx):
+def list_groups_cmd(ctx, search):
     """List organization groups (requires OWNER/ADMIN)."""
-    _do_rest_list(ctx, "/api/v1/groups", {}, human_columns=["id", "name"])
+    params = {"search": search} if search else {}
+    _do_rest_list(ctx, "/api/v1/groups", params, human_columns=["id", "name"])
 
 
 @list_group.command("deleted")

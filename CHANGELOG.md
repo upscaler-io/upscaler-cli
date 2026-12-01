@@ -35,11 +35,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The `LOSSY_WRITE`, `VERSION_CONFLICT`, `TARGET_NOT_FOUND`,
   `TARGET_AMBIGUOUS`, `TARGETS_OVERLAP` and `TEXT_SPANS_FORMATTING` refusals
   say which CLI flag or command to use next (A193).
+- `todo create --private`, and `--asset-id ID --asset-type TYPE` (given
+  together) to link the todo to an asset. `todo update --private/--public`.
+  `todo close --reason TEXT`: the server needs a reason when you close a todo
+  you are not assigned to. These match the MCP `upscaler_manage_todo` tool.
+- `list todos --status OPEN|CLOSED --type TYPE`, and
+  `list definitions --type all|register|record --search TEXT`, matching the
+  MCP `upscaler_list` filters.
+- `search --published/--unpublished` and `search --include-context`.
+- `search-nodes QUERY [--asset-type T ...] [--tag-id ID ...]` finds assets by
+  title across the organization (MCP `upscaler_search_nodes`).
+- `manual [SECTION_ID]` lists the user manual sections, or prints one section
+  as markdown (MCP `upscaler_get_user_manual`).
+- `list groups --search TEXT` keeps only the groups whose name contains the
+  text.
+- `search-nodes`, `manual` and `list groups --search` need the up-ai release
+  with the `GET /api/v1/nodes` and `GET /api/v1/manual` routes and the group
+  search filter.
 
 ### Deprecated
 
 - `todo block` and `todo unblock`: use `todo raise --kind blocked` and
   `todo clear-raise`. Both keep working.
+
 ### Fixed
 
 - `asset update-content`, `create`, `set-task-values` and `set-lesson-values`

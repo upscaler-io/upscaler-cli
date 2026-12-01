@@ -249,9 +249,11 @@ from upscaler_cli.cli.framework import framework_group  # noqa: E402
 from upscaler_cli.cli.get import get_asset  # noqa: E402
 from upscaler_cli.cli.hierarchy import hierarchy  # noqa: E402
 from upscaler_cli.cli.list_cmd import list_group  # noqa: E402
+from upscaler_cli.cli.manual import manual  # noqa: E402
 from upscaler_cli.cli.profile_cmd import profile_group  # noqa: E402
 from upscaler_cli.cli.recover import recover_cmd  # noqa: E402
 from upscaler_cli.cli.search import search  # noqa: E402
+from upscaler_cli.cli.search_nodes import search_nodes  # noqa: E402
 from upscaler_cli.cli.todo import todo_group  # noqa: E402
 
 cli.add_command(login)
@@ -259,6 +261,8 @@ cli.add_command(refresh)
 cli.add_command(status)
 cli.add_command(logout)
 cli.add_command(search)
+cli.add_command(search_nodes)
+cli.add_command(manual)
 cli.add_command(get_asset)
 cli.add_command(hierarchy)
 cli.add_command(list_group)
