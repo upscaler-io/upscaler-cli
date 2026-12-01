@@ -59,6 +59,19 @@ from upscaler_cli.cli.helpers import handle_error, raise_on_envelope_error
         "(lean response); turn on only when you need raw chunk metadata."
     ),
 )
+@click.option(
+    "--published/--unpublished",
+    "published",
+    default=None,
+    help="Only published (or only unpublished) content. Default: both.",
+)
+@click.option(
+    "--include-context",
+    "include_context",
+    is_flag=True,
+    default=False,
+    help="Include the text chunks around each result.",
+)
 @pass_context
 def search(
     ctx,
@@ -72,6 +85,8 @@ def search(
     sort_by,
     score_threshold,
     include_metadata,
+    published,
+    include_context,
 ):
     """Search Upscaler documents.
 
@@ -109,6 +124,10 @@ def search(
         body["sort_by"] = sort_by
     if score_threshold is not None:
         body["score_threshold"] = score_threshold
+    if published is not None:
+        body["published"] = published
+    if include_context:
+        body["include_context"] = True
 
     try:
         result = asyncio.run(client.request("POST", "/api/v1/search", json=body))

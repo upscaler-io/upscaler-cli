@@ -49,14 +49,47 @@ def todo_group():
     default=None,
     help="In-app path the todo's View link points to, e.g. /document/d_123.",
 )
+@click.option(
+    "--private",
+    "is_private",
+    is_flag=True,
+    default=False,
+    help="Make the todo private: only its assignees can see it.",
+)
+@click.option(
+    "--asset-id",
+    "asset_id",
+    default=None,
+    help="Id of the asset the todo is about (e.g. d_123). Needs --asset-type.",
+)
+@click.option(
+    "--asset-type",
+    "asset_type",
+    default=None,
+    help="Asset type of --asset-id (raw enum, e.g. document_definition, item).",
+)
 @_priority_option
 @_label_option
 @click.option("--dry-run", is_flag=True, help="Preview without creating.")
 @pass_context
 def todo_create(
-    ctx, title, description, assignee, due_date, bookmark_url, priority, labels, dry_run
+    ctx,
+    title,
+    description,
+    assignee,
+    due_date,
+    bookmark_url,
+    is_private,
+    asset_id,
+    asset_type,
+    priority,
+    labels,
+    dry_run,
 ):
     """Create a new todo."""
+    if bool(asset_id) != bool(asset_type):
+        raise click.UsageError("--asset-id and --asset-type must be given together.")
+
     data = {"title": title}
     if description:
         data["description"] = description
@@ -66,6 +99,11 @@ def todo_create(
         data["dueDateTime"] = due_date
     if bookmark_url:
         data["bookmarkUrl"] = bookmark_url
+    if is_private:
+        data["isPrivate"] = True
+    if asset_id:
+        data["assetId"] = asset_id
+        data["assetType"] = asset_type
     if priority:
         data["priority"] = priority.upper()
     if labels:
@@ -80,11 +118,19 @@ def todo_create(
 @click.option("--description", default=None, help="New description (markdown).")
 @click.option("--assignee", default=None, help="New assignee.")
 @click.option("--due", "due_date", default=None, help="New due date.")
+@click.option(
+    "--private/--public",
+    "is_private",
+    default=None,
+    help="Make the todo private (assignees only) or public again.",
+)
 @_priority_option
 @_label_option
 @click.option("--dry-run", is_flag=True, help="Preview without updating.")
 @pass_context
-def todo_update(ctx, todo_id, title, description, assignee, due_date, priority, labels, dry_run):
+def todo_update(
+    ctx, todo_id, title, description, assignee, due_date, is_private, priority, labels, dry_run
+):
     """Update an existing todo."""
     data = {}
     if title:
@@ -95,6 +141,8 @@ def todo_update(ctx, todo_id, title, description, assignee, due_date, priority, 
         data["assignees"] = [assignee]
     if due_date:
         data["dueDateTime"] = due_date
+    if is_private is not None:
+        data["isPrivate"] = is_private
     if priority:
         data["priority"] = priority.upper()
     if labels:
@@ -105,10 +153,16 @@ def todo_update(ctx, todo_id, title, description, assignee, due_date, priority, 
 
 @todo_group.command("close")
 @click.argument("todo_id")
+@click.option(
+    "--reason",
+    default=None,
+    help="Why the todo is closed. Required when you are not an assignee (admin override).",
+)
 @pass_context
-def todo_close(ctx, todo_id):
+def todo_close(ctx, todo_id, reason):
     """Close a todo."""
-    _execute_todo(ctx, "close", todo_id=todo_id)
+    data = {"reasonOfClosed": reason} if reason else None
+    _execute_todo(ctx, "close", todo_id=todo_id, data=data)
 
 
 @todo_group.command("reopen")
