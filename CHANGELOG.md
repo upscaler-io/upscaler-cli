@@ -18,6 +18,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   read and comment on it. `todo clear-raise ID` clears it. A raised todo is not
   edited: clear it, then raise it again. Needs the up-ai release with the
   `raise` and `clear_raise` operations (A130).
+- `asset patch-content --asset-id ID --expected-version BODY_VERSION --data EDITS`
+  edits part of a document, task definition (`--task-id`) or lesson
+  (`--lesson-id`) body by section heading, block path or exact text. Every
+  other block keeps its stored structure. Prints the new `bodyVersion` for the
+  next patch. Needs the up-ai release with `patch_content` (A193).
+- `get --format slate` returns the stored block tree of each body with its
+  `bodyVersion` and a `fidelity` report. Read it with `--lane designer` before
+  `patch-content` (A193).
+- `--allow-lossy` on `asset update-content`, `set-task-values` and
+  `set-lesson-values` accepts a Markdown write that changes or drops blocks
+  Markdown cannot carry. Without it the platform refuses such a write with
+  `LOSSY_WRITE` (A193).
+- `get --format markdown` warns on stderr when the body has blocks that a
+  Markdown round trip changes or drops, and names them (A193).
+- The `LOSSY_WRITE`, `VERSION_CONFLICT`, `TARGET_NOT_FOUND`,
+  `TARGET_AMBIGUOUS`, `TARGETS_OVERLAP` and `TEXT_SPANS_FORMATTING` refusals
+  say which CLI flag or command to use next (A193).
 
 ### Deprecated
 
@@ -25,6 +42,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   `todo clear-raise`. Both keep working.
 ### Fixed
 
+- `asset update-content`, `create`, `set-task-values` and `set-lesson-values`
+  with a Markdown string in `values` and no `--values-type` stored the string
+  as-is, and the web designer could not open the document. A string now
+  defaults to `--values-type markdown`, and a string sent as `slateJson` fails
+  before the request. The help no longer says the default is slateJson.
 - `entry upload-file --task-id` and `entry update --file --task-id` on a
   record failed with "Invalid id in request path: a query string or fragment
   is not allowed". The task-scoped schema request now sends `taskId` as a

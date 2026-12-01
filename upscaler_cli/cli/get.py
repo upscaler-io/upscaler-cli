@@ -55,7 +55,7 @@ def _detect_route(resource_id, resource_type):
     return None, None
 
 
-_FORMATS = ("json", "markdown", "schema")
+_FORMATS = ("json", "markdown", "schema", "slate")
 
 
 def _parse_formats(ctx, param, value):
@@ -77,8 +77,11 @@ def _parse_formats(ctx, param, value):
 @click.argument("resource_id")
 @click.option(
     "--format", "fmt", multiple=True, callback=_parse_formats,
-    help="Output formats: json (overview), markdown (content), schema (fields). "
-         "Repeatable, and accepts a comma-separated list.",
+    help="Output formats: json (overview), markdown (content), schema (fields), "
+         "slate (stored block tree of each body, with its bodyVersion and a "
+         "fidelity report; d_, rd_, cd_ only). Repeatable, and accepts a "
+         "comma-separated list. Read slate with --lane designer before "
+         "`asset patch-content`.",
 )
 @click.option(
     "--type", "resource_type", default=None,
@@ -113,6 +116,7 @@ def get_asset(ctx, resource_id, fmt, resource_type, lane, draft):
         upscaler get rg_abc123 --format schema
         upscaler get rg_abc123 --format json,schema
         upscaler get rg_abc123 --lane designer
+        upscaler get d_abc123 --format slate --lane designer
         upscaler get g_abc123
         upscaler get <uid> --type member
         upscaler --json get <uid> --type member
@@ -196,6 +200,11 @@ def _get_asset(ctx, client, asset_id, fmt, format_json, lane=None, draft=False):
         if name == "markdown":
             body = data.get("markdown", data.get("text", ""))
             missing = "No markdown content for this asset type."
+            _warn_lossy(data.get("fidelity"))
+        elif name == "slate":
+            slate = data.get("slate", {})
+            body = format_json(slate) if slate else ""
+            missing = "No slate body for this asset type (d_, rd_ and cd_ only)."
         elif name == "schema":
             schema = data.get("schema", {})
             body = format_json(schema) if schema else ""
@@ -210,6 +219,25 @@ def _get_asset(ctx, client, asset_id, fmt, format_json, lane=None, draft=False):
         if label:
             click.echo(f"--- {name} ---", err=not body)
         click.echo(body or missing, err=not body)
+
+
+def _warn_lossy(fidelity):
+    """Say on stderr which blocks a Markdown round trip changes or drops.
+
+    The --json envelope carries the full `fidelity` report; the human view
+    prints only the body, so without this the loss is invisible.
+    """
+    if not fidelity or fidelity.get("lossless", True):
+        return
+    blocks = ", ".join(
+        f"{b.get('type')} at {b.get('path')}" for b in fidelity.get("lossyBlocks", [])
+    )
+    click.echo(
+        f"Warning: Markdown cannot carry these blocks: {blocks}. A Markdown "
+        "write of this body is refused unless you pass --allow-lossy; edit it "
+        "with `upscaler asset patch-content` instead.",
+        err=True,
+    )
 
 
 def _get_simple(ctx, client, endpoint, format_json):
