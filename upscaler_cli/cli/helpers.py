@@ -7,8 +7,8 @@ from pathlib import Path
 from upscaler_cli.errors import CLIError
 
 
-def parse_data(value: str) -> dict:
-    """Parse --data flag value into a dict.
+def parse_data(value: str, allow_list: bool = False):
+    """Parse --data flag value into a dict (or a list, when ``allow_list``).
 
     Supports three input forms:
     - Flag value: --data '{"json": true}'
@@ -17,9 +17,10 @@ def parse_data(value: str) -> dict:
 
     Args:
         value: The --data flag value.
+        allow_list: Also accept a top-level JSON array.
 
     Returns:
-        Parsed dict.
+        Parsed dict, or list when ``allow_list`` is set.
 
     Raises:
         CLIError: On invalid JSON, missing file, or TTY stdin.
@@ -44,9 +45,46 @@ def parse_data(value: str) -> dict:
     except json.JSONDecodeError as e:
         raise CLIError(f"Invalid JSON: {e}")
 
+    if allow_list and isinstance(data, list):
+        return data
     if not isinstance(data, dict):
         raise CLIError("--data must be a JSON object (dict)")
 
+    return data
+
+
+def apply_values_type(data, values_type):
+    """Set ``valuesType`` on a body-write payload, inferring it when unset.
+
+    The platform stores ``values`` verbatim when ``valuesType`` is absent, so a
+    Markdown string sent without it lands as a string and the web designer
+    cannot open the document. A string ``values`` therefore defaults to
+    ``markdown``. A string sent as ``slateJson`` is stored the same broken way,
+    so it fails here instead. Returns the payload (a new dict when changed).
+    """
+    import click
+
+    values = (data or {}).get("values")
+    if values_type == "slateJson" and isinstance(values, str):
+        click.echo(
+            "values is a string, but --values-type is slateJson. Pass "
+            "--values-type markdown, or send a Slate JSON array.",
+            err=True,
+        )
+        sys.exit(1)
+    if not values_type and isinstance(values, str):
+        values_type = "markdown"
+    if values_type:
+        data = dict(data or {})
+        data["valuesType"] = values_type
+    return data
+
+
+def apply_allow_lossy(data, allow_lossy):
+    """Add ``allowLossy`` to a whole-body write when ``--allow-lossy`` is set."""
+    if allow_lossy:
+        data = dict(data or {})
+        data["allowLossy"] = True
     return data
 
 
@@ -169,6 +207,32 @@ def _resolve_id(data: dict, id_keys) -> str:
 _RESULT_ID_KEYS = ("id", "entryId", "entry_id", "assetId", "asset_id")
 
 
+# What a CLI user does next for each structure-safe write refusal (A193). The
+# server's own `suggestion` names MCP parameters (allowLossy, expectedVersion),
+# so the CLI names its flags instead. Codes mirror BodyPatchErrors.ts and
+# assertLossless.ts in the platform backend.
+_CLI_HINTS = {
+    "LOSSY_WRITE": "Edit the body with `upscaler asset patch-content`, or pass "
+    "--allow-lossy only when the loss is meant.",
+    "VERSION_CONFLICT": "Run `upscaler get <id> --format slate --lane designer` "
+    "again and pass the body's new "
+    "bodyVersion as --expected-version.",
+    "TARGET_NOT_FOUND": "Read the body with `--format slate --lane designer` and "
+    "give the exact heading text, text or block path.",
+    "TARGET_AMBIGUOUS": "The heading or text matches more than one block. Target "
+    "the block by its path from `--format slate`.",
+    "TARGETS_OVERLAP": "Two edits touch the same block. Merge them into one edit.",
+    "TEXT_SPANS_FORMATTING": "The text crosses a formatting boundary. Use a "
+    "shorter find text, or replace the whole block by path.",
+}
+
+
+def _lossy_blocks_text(error) -> str:
+    """List the blocks a LOSSY_WRITE refusal names, as `type at path`."""
+    blocks = ((error.get("details") or {}).get("lossyBlocks")) or []
+    return ", ".join(f"{b.get('type')} at {b.get('path')}" for b in blocks)
+
+
 def _envelope_error_message(error) -> str:
     """Extract a human-readable message from a native-tool error envelope.
 
@@ -176,7 +240,14 @@ def _envelope_error_message(error) -> str:
     failures, but tolerate a bare string or missing value too.
     """
     if isinstance(error, dict):
-        return error.get("message") or error.get("error_code") or "Operation failed"
+        message = error.get("message") or error.get("error_code") or "Operation failed"
+        code = error.get("error_code")
+        if code in _CLI_HINTS:
+            blocks = _lossy_blocks_text(error) if code == "LOSSY_WRITE" else ""
+            if blocks:
+                message = f"{message} Blocks: {blocks}."
+            message = f"{message} [{code}] {_CLI_HINTS[code]}"
+        return message
     if error:
         return str(error)
     return "Operation failed"

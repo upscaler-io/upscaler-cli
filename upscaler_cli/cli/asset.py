@@ -107,7 +107,8 @@ def asset_find(ctx, title, description, asset_type, limit, offset):
     "--values-type",
     type=click.Choice(["markdown", "slateJson"]),
     default=None,
-    help="Content format: 'markdown' or 'slateJson' (default: slateJson).",
+    help="Content format: 'markdown' or 'slateJson'. Default: markdown when "
+         "values is a string, else slateJson.",
 )
 @click.option("--dry-run", is_flag=True, help="Preview without creating.")
 @pass_context
@@ -131,8 +132,9 @@ def asset_create(ctx, asset_type, data_input, values_type, dry_run):
         sys.exit(1)
         return
 
-    if values_type:
-        data["valuesType"] = values_type
+    from upscaler_cli.cli.helpers import apply_values_type
+
+    data = apply_values_type(data, values_type)
 
     _execute_asset(ctx, "create", asset_type=asset_type, data=data, dry_run=dry_run)
 
@@ -169,7 +171,8 @@ def asset_update(ctx, asset_id, data_input, dry_run):
     "--values-type",
     type=click.Choice(["markdown", "slateJson"]),
     default=None,
-    help="Content format: 'markdown' or 'slateJson' (default: slateJson).",
+    help="Content format: 'markdown' or 'slateJson'. Default: markdown when "
+         "values is a string, else slateJson.",
 )
 @click.option(
     "--file",
@@ -191,6 +194,14 @@ def asset_update(ctx, asset_id, data_input, dry_run):
         "order. Pass multiple times to override several files."
     ),
 )
+@click.option(
+    "--allow-lossy",
+    is_flag=True,
+    help="Accept a Markdown write that changes or drops blocks Markdown cannot "
+         "carry. Without it such a write is refused with LOSSY_WRITE. Check "
+         "first with `upscaler get <id> --format markdown --lane designer` "
+         "(fidelity), or edit part of the body with `asset patch-content`.",
+)
 @click.option("--dry-run", is_flag=True, help="Preview without updating.")
 @pass_context
 def asset_update_content(
@@ -200,13 +211,15 @@ def asset_update_content(
     values_type,
     file_pairs,
     content_types,
+    allow_lossy,
     dry_run,
 ):
     """Update asset content (Slate JSON or markdown), optionally uploading files.
 
     For Documents, `--file FIELD=PATH` uploads PATH and appends the file item
     to the matching file block (options.name == FIELD) in the Slate tree.
-    Documents accept LWW in v1 (no expectedVersion).
+    This replaces the whole body. To change part of it and keep every other
+    block as stored, use `asset patch-content`.
 
     Examples:
         upscaler asset update-content --asset-id d_123 \\
@@ -231,9 +244,10 @@ def asset_update_content(
         sys.exit(1)
         return
 
-    if values_type:
-        data = dict(data or {})
-        data["valuesType"] = values_type
+    from upscaler_cli.cli.helpers import apply_allow_lossy, apply_values_type
+
+    data = apply_values_type(data, values_type)
+    data = apply_allow_lossy(data, allow_lossy)
 
     if file_pairs:
         files = _parse_file_pairs(file_pairs, content_types)
@@ -244,6 +258,132 @@ def asset_update_content(
         return
 
     _execute_asset(ctx, "update_content", asset_id=asset_id, data=data, dry_run=dry_run)
+
+
+@asset_group.command("patch-content")
+@click.option(
+    "--asset-id", required=True,
+    help="Document (d_), record definition (rd_) or course definition (cd_) ID.",
+)
+@click.option(
+    "--expected-version", required=True,
+    help="The bodyVersion of the body you edit, from `upscaler get <id> --format "
+         "slate --lane designer`. Not the asset revision. A stale value is "
+         "refused with VERSION_CONFLICT.",
+)
+@click.option(
+    "--task-id", "task_definition_id", default=None,
+    help="Task definition ID (td_...). Required for a record definition body.",
+)
+@click.option(
+    "--lesson-id", "lesson_definition_id", default=None,
+    help="Lesson ID (cl_...). Required for a course definition body.",
+)
+@click.option(
+    "--data", "data_input", required=True,
+    help="The edits: a JSON array, or an object with an 'edits' array (value, "
+         "- for stdin, @file). Each edit is {op, heading | path | find, "
+         "content?, contentType?, replace?}.",
+)
+@click.option("--dry-run", is_flag=True, help="Preview without updating.")
+@pass_context
+def asset_patch_content(
+    ctx,
+    asset_id,
+    expected_version,
+    task_definition_id,
+    lesson_definition_id,
+    data_input,
+    dry_run,
+):
+    """Edit part of a body and keep every other block as stored.
+
+    The server applies each edit to the stored block tree and converts only
+    the content you send, so blocks that Markdown cannot carry survive.
+
+    \b
+    Edit ops (one target each: heading, path or find):
+      replace       heading: replace the section's content; the heading stays.
+                    Send only the new content, not the heading.
+                    path: replace that block.
+      insertBefore  path: insert content before the block.
+      insertAfter   heading: insert at the end of the section.
+                    path: insert content after the block.
+      remove        heading: remove the section with its heading.
+                    path: remove that block.
+      replaceText   find + replace: replace an exact text in one block.
+
+    `content` is Markdown by default; set "contentType": "slateJson" to send
+    Slate nodes. Paths come from `get --format slate`.
+
+    Examples:
+        upscaler get d_123 --format slate --lane designer
+        upscaler asset patch-content --asset-id d_123 --expected-version 8f66f78d... \\
+            --data '[{"op": "replaceText", "find": "Scope text", "replace": "New text"}]'
+        upscaler asset patch-content --asset-id d_123 --expected-version 8f66f78d... \\
+            --data '[{"op": "replace", "heading": "2 Purpose", "content": "New purpose."}]'
+        upscaler asset patch-content --asset-id rd_123 --task-id td_456 \\
+            --expected-version 1a2b... --data @edits.json
+    """
+    from upscaler_cli.cli.helpers import parse_data
+
+    if task_definition_id and lesson_definition_id:
+        raise click.UsageError("Pass --task-id or --lesson-id, not both.")
+    if asset_id.startswith("rd_") and not task_definition_id:
+        raise click.UsageError("A record definition body needs --task-id.")
+    if asset_id.startswith("cd_") and not lesson_definition_id:
+        raise click.UsageError("A course definition body needs --lesson-id.")
+
+    try:
+        parsed = parse_data(data_input, allow_list=True)
+    except Exception as e:
+        click.echo(str(e), err=True)
+        sys.exit(1)
+        return
+    edits = parsed.get("edits") if isinstance(parsed, dict) else parsed
+    if not isinstance(edits, list) or not edits:
+        raise click.UsageError(
+            "--data must be a non-empty JSON array of edits, or an object with "
+            "an 'edits' array."
+        )
+
+    data = {"expectedVersion": expected_version, "edits": edits}
+    if task_definition_id:
+        data["taskDefinitionId"] = task_definition_id
+    if lesson_definition_id:
+        data["lessonDefinitionId"] = lesson_definition_id
+
+    _execute_patch(ctx, asset_id, data, dry_run)
+
+
+def _execute_patch(ctx, asset_id, data, dry_run):
+    """Send patch_content and print the new bodyVersion for the next patch."""
+    from upscaler_cli.cli.helpers import emit_action_result, emit_dry_run, make_client
+    from upscaler_cli.formatters.json_fmt import format_json
+
+    payload = {"operation": "patch_content", "asset_id": asset_id, "data": data}
+    if dry_run:
+        emit_dry_run(ctx, summary=f"would patch_content {asset_id}", payload=payload)
+        return
+
+    client = make_client(ctx)
+    try:
+        result = asyncio.run(client.request("POST", "/api/v1/assets", json=payload))
+    except Exception as e:
+        handle_error(ctx, e)
+        return
+
+    if result.get("success") is False or ctx.json_mode or ctx.quiet_mode:
+        emit_action_result(
+            ctx, result, label="Asset patch_content", id_keys=("assetId", "asset_id", "id")
+        )
+        return
+    out = result.get("data") or {}
+    state = "changed" if out.get("changed") else "unchanged"
+    click.echo(f"Patched {out.get('assetId', asset_id)}: {state}")
+    click.echo(f"bodyVersion: {out.get('version')}")
+    if out.get("changedPaths"):
+        click.echo(f"changedPaths: {format_json(out['changedPaths'], compact=True)}")
 
 
 @asset_group.command("upload-file")
@@ -413,7 +553,16 @@ def asset_add_task(ctx, asset_id, title, description, dry_run):
     "--values-type",
     type=click.Choice(["markdown", "slateJson"]),
     default=None,
-    help="Content format: 'markdown' or 'slateJson' (default: slateJson).",
+    help="Content format: 'markdown' or 'slateJson'. Default: markdown when "
+         "values is a string, else slateJson.",
+)
+@click.option(
+    "--allow-lossy",
+    is_flag=True,
+    help="Accept a Markdown write that changes or drops blocks Markdown cannot "
+         "carry. Without it such a write is refused with LOSSY_WRITE. Check "
+         "first with `upscaler get <id> --format markdown --lane designer` "
+         "(fidelity), or edit part of the body with `asset patch-content`.",
 )
 @click.option("--dry-run", is_flag=True, help="Preview without updating.")
 @pass_context
@@ -424,6 +573,7 @@ def asset_set_task_values(
     data_input,
     values_file,
     values_type,
+    allow_lossy,
     dry_run,
 ):
     """Set the body of a single task definition (markdown or SlateJS).
@@ -437,13 +587,17 @@ def asset_set_task_values(
         upscaler asset set-task-values --asset-id rd_abc --task-id td_xyz \\
             --data '{"values": "## Header\\n..."}' --values-type markdown
     """
-    from upscaler_cli.cli.helpers import build_values_payload
+    from upscaler_cli.cli.helpers import (
+        apply_allow_lossy,
+        apply_values_type,
+        build_values_payload,
+    )
 
     data = build_values_payload(data_input, values_file, values_type)
 
     data["taskDefinitionId"] = task_definition_id
-    if values_type:
-        data["valuesType"] = values_type
+    data = apply_values_type(data, values_type)
+    data = apply_allow_lossy(data, allow_lossy)
 
     _execute_asset(
         ctx,
@@ -584,7 +738,16 @@ def asset_set_lesson_description(ctx, asset_id, lesson_definition_id, descriptio
     "--values-type",
     type=click.Choice(["markdown", "slateJson"]),
     default=None,
-    help="Content format: 'markdown' or 'slateJson' (default: slateJson).",
+    help="Content format: 'markdown' or 'slateJson'. Default: markdown when "
+         "values is a string, else slateJson.",
+)
+@click.option(
+    "--allow-lossy",
+    is_flag=True,
+    help="Accept a Markdown write that changes or drops blocks Markdown cannot "
+         "carry. Without it such a write is refused with LOSSY_WRITE. Check "
+         "first with `upscaler get <id> --format markdown --lane designer` "
+         "(fidelity), or edit part of the body with `asset patch-content`.",
 )
 @click.option("--dry-run", is_flag=True, help="Preview without updating.")
 @pass_context
@@ -595,6 +758,7 @@ def asset_set_lesson_values(
     data_input,
     values_file,
     values_type,
+    allow_lossy,
     dry_run,
 ):
     """Set the body of a single lesson definition (markdown or SlateJS).
@@ -606,13 +770,17 @@ def asset_set_lesson_values(
         upscaler asset set-lesson-values --asset-id cd_abc --lesson-id cl_xyz \\
             --values-file lesson1-body.md --values-type markdown
     """
-    from upscaler_cli.cli.helpers import build_values_payload
+    from upscaler_cli.cli.helpers import (
+        apply_allow_lossy,
+        apply_values_type,
+        build_values_payload,
+    )
 
     data = build_values_payload(data_input, values_file, values_type)
 
     data["lessonDefinitionId"] = lesson_definition_id
-    if values_type:
-        data["valuesType"] = values_type
+    data = apply_values_type(data, values_type)
+    data = apply_allow_lossy(data, allow_lossy)
 
     _execute_asset(
         ctx,
