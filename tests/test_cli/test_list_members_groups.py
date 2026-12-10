@@ -101,3 +101,15 @@ class TestListGroups:
         assert result.exit_code == 0, result.output
         assert "Admins" in result.output
         assert MockClient.return_value.request.call_args.args[1] == "/api/v1/groups"
+
+    def test_search_is_forwarded(self, runner):
+        with (
+            patch("upscaler_cli.config.CLIConfig") as MC,
+            patch("upscaler_cli.auth.token_store.TokenStore"),
+            patch("upscaler_cli.client.UpscalerClient") as MockClient,
+        ):
+            MC.return_value.resolve_server_url.return_value = "https://api.example.com"
+            MockClient.return_value.request = AsyncMock(return_value=_ok([]))
+            result = runner.invoke(cli, ["list", "groups", "--search", "audit"])
+        assert result.exit_code == 0, result.output
+        assert MockClient.return_value.request.call_args.kwargs["params"] == {"search": "audit"}
