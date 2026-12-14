@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- `asset rename --asset-id ID --title TEXT [--dry-run]` renames a record
+  (`r_`), register entry (`i_`), course record (`cr_`) or definition (`d_`,
+  `rg_`, `rd_`, `cd_`). The new title applies at once, and an Auto title
+  becomes a Manual title. Needs the up-ai release with the `rename`
+  operation (A218).
 - `todo create` and `todo update` take `--priority URGENT|HIGH|MEDIUM|LOW` and
   `--label TAG_ID` (repeatable) (A110).
 - `list todos --priority URGENT,HIGH` keeps only todos at those priorities, and

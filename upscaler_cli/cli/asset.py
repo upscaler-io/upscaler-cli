@@ -158,6 +158,21 @@ def asset_update(ctx, asset_id, data_input, dry_run):
     _execute_asset(ctx, "update", asset_id=asset_id, data=data, dry_run=dry_run)
 
 
+@asset_group.command("rename")
+@click.option(
+    "--asset-id",
+    required=True,
+    help="Asset to rename: a record (r_), entry (i_), course record (cr_) "
+    "or definition (d_, rg_, rd_, cd_).",
+)
+@click.option("--title", required=True, help="The new title.")
+@click.option("--dry-run", is_flag=True, help="Preview without renaming.")
+@pass_context
+def asset_rename(ctx, asset_id, title, dry_run):
+    """Rename an asset. The new title applies at once and sets a Manual title."""
+    _execute_asset(ctx, "rename", asset_id=asset_id, data={"title": title}, dry_run=dry_run)
+
+
 @asset_group.command("update-content")
 @click.option("--asset-id", required=True, help="Asset ID to update content for.")
 @click.option(
