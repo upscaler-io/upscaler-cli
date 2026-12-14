@@ -1071,3 +1071,71 @@ class TestAssetRemoveAndMoveLesson:
         data = json.loads(result.output)
         assert data["dry_run"] is True
         assert data["payload"]["operation"] == "move_lesson_definition"
+
+
+class TestAssetRename:
+    """`asset rename` (spec A218 FR-006)."""
+
+    def test_rename_posts_the_rename_operation(self, runner):
+        with (
+            patch("upscaler_cli.config.CLIConfig") as MC,
+            patch("upscaler_cli.auth.token_store.TokenStore"),
+            patch("upscaler_cli.client.UpscalerClient") as MockClient,
+        ):
+            MC.return_value.resolve_server_url.return_value = "https://api.example.com"
+            mock_request = AsyncMock(
+                return_value={
+                    "success": True,
+                    "data": {"assetId": "r_001", "assetType": "record", "title": "New"},
+                }
+            )
+            MockClient.return_value.request = mock_request
+            result = runner.invoke(
+                cli, ["asset", "rename", "--asset-id", "r_001", "--title", "New"]
+            )
+            assert result.exit_code == 0, result.output
+            assert mock_request.call_args.args == ("POST", "/api/v1/assets")
+            assert mock_request.call_args.kwargs["json"] == {
+                "operation": "rename",
+                "asset_id": "r_001",
+                "data": {"title": "New"},
+            }
+
+    def test_rename_dry_run_posts_nothing(self, runner):
+        with patch("upscaler_cli.client.UpscalerClient") as MockClient:
+            result = runner.invoke(
+                cli,
+                [
+                    "--json",
+                    "asset",
+                    "rename",
+                    "--asset-id",
+                    "i_001",
+                    "--title",
+                    "New",
+                    "--dry-run",
+                ],
+            )
+            assert result.exit_code == 0
+            data = json.loads(result.output)
+            assert data["dry_run"] is True
+            assert data["payload"] == {
+                "operation": "rename",
+                "asset_id": "i_001",
+                "data": {"title": "New"},
+            }
+            MockClient.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["--asset-id", "r_001"],
+            ["--title", "New"],
+        ],
+    )
+    def test_rename_needs_both_options(self, runner, args):
+        with patch("upscaler_cli.client.UpscalerClient") as MockClient:
+            result = runner.invoke(cli, ["asset", "rename", *args])
+            assert result.exit_code == 2
+            assert "Missing option" in result.output
+            MockClient.assert_not_called()

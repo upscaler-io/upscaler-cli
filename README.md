@@ -79,6 +79,9 @@ upscaler todo close to_abc123
 upscaler entry create --definition-id rg_abc123 --data '{"title": "New item"}'
 upscaler entry create --definition-id rg_abc123 --data @payload.json
 
+# Rename a record, entry, course record or definition
+upscaler asset rename --asset-id r_abc123 --title "New title"
+
 # Get members and groups
 upscaler get <firebase_uid> --type member
 upscaler get g_abc123
